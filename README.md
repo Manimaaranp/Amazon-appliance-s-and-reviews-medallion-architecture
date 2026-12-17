@@ -1,4 +1,4 @@
-# 🧺 Amazon Appliances : brand trust & price vs. rating
+# Amazon Appliances : brand trust & price vs. rating
 
 
 The project combines **two real data sources**: **AWS S3** (object store) and **PostgreSQL** (database). The data flows through a **medallion architecture**
@@ -9,10 +9,42 @@ The pipeline is built to be **robust** against schema changes, bad files, duplic
 is also **observable**: data-quality metrics, alerts and a run history appear on their own dashboard tab.
 
 
+## Repository structure
+
+```
+amazon-appliances-pipeline/
+├── pipeline/
+│   ├── config.py            # reads .env; data source settings
+│   ├── storage.py           # AWS S3 helpers (boto3)
+│   ├── db.py                # PostgreSQL helpers (psycopg), auto-creates schemas
+│   ├── contracts.py         # data contracts, column aliases, chunked JSONL/CSV reader  (robustness)
+│   ├── bronze.py            # landing -> bronze (S3 objects + incremental DB extract)
+│   ├── silver.py            # bronze -> silver (types, validation, dedupe, DQ metrics)
+│   ├── gold.py              # silver -> gold (reviews x products: brand trust, rating by price)
+│   ├── run.py               # polling orchestrator, run bookkeeping, self-healing
+│   └── seed.py              # upload reviews to S3, load products into PostgreSQL
+├── dashboard/app.py         # Streamlit dashboard (one page: 2 charts + data health)
+├── scripts/
+│   ├── check_setup.py       # checks .env, data files, S3, PostgreSQL
+│   ├── add_reviews.py       # test: new data in the object store (simulated reviews)
+│   ├── update_products.py   # test: changed data in the database (prices, brand takeover)
+│   ├── reset_pipeline.py    # start again from a clean state (keeps the real data)
+│   ├── inject_duplicates.py # test: observability (duplicate-rate alert)
+│   └── inject_schema_change.py  # test: robustness (renamed / missing columns, DB change)
+├── sql/init.sql             # shop.products + schemas gold / ops
+├── tests/test_contracts.py  # unit tests (pytest)
+├── data/raw/                # the two downloaded files (git-ignored)
+├── .env.example             # template; .env is your copy (git-ignored)
+├── .streamlit/config.toml   # dashboard theme
+├── requirements.txt
+├── README.md
+└── ai_prompts.txt           # prompts used with AI tools (submission requirement)
+```
 
 
 
-## 1. Business case and objectives
+
+##  Business case and objectives
 
 Home appliances and spare parts are bought mostly on trust: customers cannot test them before buying.
 A retailer that decides which brands to list, or a customer who decides how much to spend, wants to
@@ -27,7 +59,7 @@ the star rating of every review comes from **AWS S3**, the brand and price of th
 | 1 | **Which brands do customers trust most and least?** | Bar chart: top 10 and bottom 10 brands by average rating, with the number of reviews (only brands with at least 500 reviews, `MIN_BRAND_REVIEWS`) | rating of every review | brand (`store`) of the product |
 | 2 | **Does paying more get you a better-rated appliance?** | Bar chart: average rating per price band (under $25, $25–50, $50–100, $100–300, over $300), with the number of reviews | rating of every review | price of the product |
 
-## 2. Data sources
+## Data sources
 
 Both sources are real data, used whole and unchanged. 
 | Source | Storage | Records | What is used |
@@ -43,7 +75,7 @@ Both sources are real data, used whole and unchanged.
 > https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023. Category: Appliances. Accessed December 2026.
 
 
-## 3. Architecture
+## Architecture
 
 ```mermaid
 flowchart LR
@@ -81,14 +113,13 @@ reviews (S3) and in the products (PostgreSQL).
 
 
 
-## 4. How to run (step by step)
+## How to run (step by step)
 
 **Requirements:**
 - **Python 3.12 or 3.13**. Python 3.14 is too new for some of the pinned libraries.
 - An **AWS account**.
 - **PostgreSQL 16**.
-- A laptop with **8 GB RAM**. The first full build peaked at about 2 GB in testing.
-- About **3 GB of free disk space**.
+
 
 ### Step 1: Python environment
 
@@ -158,7 +189,6 @@ Bucket-only IAM policy (safer than full access; replace the bucket names):
    "Resource": ["arn:aws:s3:::hari-amazon-landing-2026/*", "arn:aws:s3:::hari-amazon-lake-2026/*"]}]}
 ```
 
-Cost: about 1 GB stored plus a few thousand requests, which comes to cents.
 
 ### Step 5: Fill in `.env` and check the setup
 
@@ -195,12 +225,9 @@ watermark.
 
 Unit tests: `pytest -q tests`
 
-**Already ran the older version (with synthetic customers and orders)?** Stop the pipeline and run
-`python -m scripts.reset_pipeline --yes` once. It deletes only what the pipeline derived (schemas
-`gold` and `ops`, the old tables `shop.customers` and `shop.orders`, the lake bucket and the demo test
-files) and keeps the real data. Then start `python -m pipeline.run` again.
 
-## 5. Testing: new data updates the dashboard automatically
+
+##  Testing: new data updates the dashboard automatically
 
 Keep the dashboard open; it refreshes itself. The pipeline picks up each change on its next poll, and
 the dashboard shows it within about a minute.
@@ -216,19 +243,8 @@ the dashboard shows it within about a minute.
 End-to-end test with a local S3-compatible store and **test files in exactly the Amazon format**
 (2.1 M reviews, 94 k products; the sandbox used for development cannot download the real files):
 
-```
-seed                                                     products loaded, reviews uploaded
-run 1  success  first full build                53 s     2.1 M reviews + 94 k products, peak RAM 1.8 GB
-run 2  success  demo_new_reviews_….jsonl.gz      25 s     reviews +20,000, both charts updated
-run 3  success  brand merge in shop.products      7 s     new top brand in chart ①
-run 4  success  redelivery_….jsonl.gz (50,000 duplicates) -> 100 % duplicate rate, critical alert
-run 5  success  partner_export_v2_….csv (renamed columns, ';')  -> mapped, warning
-run 6  skipped  broken_export_….jsonl.gz (no rating)            -> quarantined, error
-run 7  success  prices +60 % in shop.products     7 s     products move to higher price bands
-run 8  success  shop.products column renamed + new column       -> mapped, warning
-```
 
-## 6. Robustness
+## Robustness
 
 | Scenario | How it is handled | Demo |
 |----------|-------------------|------|
@@ -240,13 +256,9 @@ run 8  success  shop.products column renamed + new column       -> mapped, warni
 | **Database schema change** (`price` renamed to `list_price`, new `currency` column) | Live columns are read from `information_schema` on every extract, compared with `ops.schema_registry` and mapped via the contract. One event is logged per change, not per run. | `python -m scripts.inject_schema_change --kind db` (undo: `--kind db-revert`) |
 | **Invalid values** | Types are coerced and validated: rating between 1 and 5, valid review time, product id and title present, price between 0 and 50,000. Bad rows go to `quarantine/silver/<entity>/`. Unparseable prices (`"—"`) become NULL and are counted; the product stays in objective 1. | visible as invalid rate and "products with a price" |
 | **Duplicates / re-deliveries** | A file re-uploaded with the same content is skipped by (key, ETag). The same reviews in a new file are loaded to bronze and removed in silver. A changed database row (new `updated_at`) counts as a new version, not a duplicate. | `python -m scripts.inject_duplicates --rows 50000` |
-| **Big files** | Read and written in chunks (`CHUNK_ROWS`). If a file fails halfway, its parts already written are deleted again, so bronze never holds half a file. Silver reads only the columns it needs, and the long review texts stay in bronze. | — |
-| **Unknown folder / unreadable / empty file** | Quarantined with an event. It never crashes the loop. | — |
-| **Late or changed DB rows** | Incremental extract per table on `updated_at` (a trigger keeps it current on UPDATE), with a 2-second safety cut-off for transactions still in flight. Falls back to a full reload if the column disappears. | — |
-| **Source down / run fails** | The error is stored in `ops.pipeline_runs` and shown in red on the dashboard. The loop continues, and a failed run triggers a full silver and gold rebuild from bronze on the next poll (60 s back-off). | Stop PostgreSQL or disconnect the internet for a minute. |
-| **Idempotency** | Seed and pipeline can be restarted at any time. Silver and gold are rebuilt deterministically from bronze. | Stop and restart `python -m pipeline.run`. |
 
-## 7. Observability (🩺 *Data health* section of the dashboard)
+
+## Observability (🩺 *Data health* section of the dashboard)
 
 * **Five numbers**: last pipeline run and its status, duplicate rate of the newest review batch,
   invalid rows in silver, quarantined files, and schema events in the last 24 h.
@@ -262,57 +274,6 @@ run 8  success  shop.products column renamed + new column       -> mapped, warni
   invalid rows, null rate), schema events and the run history. Per-column null rates and the share of
   products without a price are in `ops.dq_metrics.details`.
 
-## 8. Dashboard (one page)
 
-1. **What is in each source**: reviews in AWS S3 (count, files, date range), products in PostgreSQL
-   (count, brands, products with a price) and how many reviews were matched to a product.
-2. **① Which brands do customers trust most and least?** One bar chart with the top 10 (blue) and
-   bottom 10 (orange) brands, each labelled with its average rating and number of reviews. A table
-   view is available below it.
-3. **② Does paying more get you a better-rated appliance?** One bar chart with the average rating
-   per price band, labelled with the rating and number of reviews, plus a one-line summary.
-4. **🩺 Data health**: see section 7.
 
-## 9. Repository structure
 
-```
-amazon-appliances-pipeline/
-├── pipeline/
-│   ├── config.py            # reads .env; data source settings
-│   ├── storage.py           # AWS S3 helpers (boto3)
-│   ├── db.py                # PostgreSQL helpers (psycopg), auto-creates schemas
-│   ├── contracts.py         # data contracts, column aliases, chunked JSONL/CSV reader  (robustness)
-│   ├── bronze.py            # landing -> bronze (S3 objects + incremental DB extract)
-│   ├── silver.py            # bronze -> silver (types, validation, dedupe, DQ metrics)
-│   ├── gold.py              # silver -> gold (reviews x products: brand trust, rating by price)
-│   ├── run.py               # polling orchestrator, run bookkeeping, self-healing
-│   └── seed.py              # upload reviews to S3, load products into PostgreSQL
-├── dashboard/app.py         # Streamlit dashboard (one page: 2 charts + data health)
-├── scripts/
-│   ├── check_setup.py       # checks .env, data files, S3, PostgreSQL
-│   ├── add_reviews.py       # test: new data in the object store (simulated reviews)
-│   ├── update_products.py   # test: changed data in the database (prices, brand takeover)
-│   ├── reset_pipeline.py    # start again from a clean state (keeps the real data)
-│   ├── inject_duplicates.py # test: observability (duplicate-rate alert)
-│   └── inject_schema_change.py  # test: robustness (renamed / missing columns, DB change)
-├── sql/init.sql             # shop.products + schemas gold / ops
-├── tests/test_contracts.py  # unit tests (pytest)
-├── data/raw/                # the two downloaded files (git-ignored)
-├── .env.example             # template; .env is your copy (git-ignored)
-├── .streamlit/config.toml   # dashboard theme
-├── requirements.txt
-├── README.md
-└── ai_prompts.txt           # prompts used with AI tools (submission requirement)
-```
-
-## 10. Limitations and next steps
-
-* The reviews are a research snapshot that ends in **September 2023**. New reviews in the live demo
-  are simulated and clearly labelled.
-* Average rating is a simple mean. A brand with few reviews could rank by chance, which is why only
-  brands with at least `MIN_BRAND_REVIEWS` reviews are ranked.
-* About half of the products have no price on Amazon, so objective 2 uses only the priced ones.
-* Silver is rebuilt per entity from all bronze files. With much larger data this would become an
-  incremental merge (for example Delta Lake or Iceberg `MERGE`).
-* The loop polls every 20 s instead of using event-driven ingestion (S3 event notifications → queue).
-* Credentials sit in a local, git-ignored `.env`. A real deployment would use IAM roles and a secrets manager.
