@@ -1,0 +1,98 @@
+AI PROMPTS USED IN THIS PROJECT
+================================
+
+Tool: Claude (Anthropic), model Claude Opus 5.5, used through a claude.ai project with Claude Code.
+Purpose: help with the design, code generation, testing and documentation of this repository.
+All generated code was reviewed, run and tested before submission (see README section 5).
+
+NOTE TO SELF BEFORE SUBMITTING: add any other prompts you used (other chats, ChatGPT, Copilot, ...)
+and any follow-up prompts you send after this file was created.
+
+---------------------------------------------------------------------------------------------
+Prompt 1 - project brief (pasted assignment text)
+---------------------------------------------------------------------------------------------
+The project goal is to combine two data sources (DB, Object Store).
+- The use case has to include two business objectives.
+- Each data source has to have at least 1 million data points. At a minimum, one of the two data
+  sources has to be real data (the other can be synthetic). Cite your data source.
+- The project should be following on Medallion architecture approach.
+- The outcome of the project is a dashboard reporting the two business objectives.
+- The testing for your project will be: a new data to be added to one of data sources,
+  consequently, the output objectives/dashboard should get updated, automatically.
+- Two criteria are essential in evaluating your project:
+  - Robustness: How to make your project robust against different scenarios. For example, if the
+    schema has changed.
+  - Observability: if something went wrong (e.g. high duplication rate), metric/dashboard should
+    show that.
+- Using cloud technologies is possible, as well as local implementation, if it fulfills the
+  stated requirements.
+- The submission must be in form of a repo with high quality README file.
+- If a ChatGPT or a similar (code) generating tool was used during project development, include
+  the prompts in a separate file, as a text.
+
+---------------------------------------------------------------------------------------------
+Prompt 2 - preferences (discussion of options)
+---------------------------------------------------------------------------------------------
+I want to run it locally with the easiest setup. I use AWS S3 and my own PostgreSQL, and I fill in
+the .env file myself. Keep the data size manageable (about 1.2M rows, not huge).
+
+---------------------------------------------------------------------------------------------
+Prompt 3 - complete project folder
+---------------------------------------------------------------------------------------------
+I want to finish the project tonight so I'll do the AWS S3 data feeding and PostgreSQL myself. But
+give me all the code and files as a whole folder in the same structure, so that I can just download
+it and open it with the terminal in VS Code. My work is only to add the values in the .env file (all
+the DB keys and passwords). Send me the link to download the dataset and tell me how to feed it into
+AWS S3 step by step.
+
+---------------------------------------------------------------------------------------------
+Prompt 4 - data must be current and official
+---------------------------------------------------------------------------------------------
+Where is the dataset scraped from, is it from an official source? Is it a real dataset? This is my
+second attempt at this project, it should be useful for something in today's world. Old data could
+be a problem, this time I don't want to risk it.
+(Several datasets were then compared: Book-Crossing 2004, Seattle Public Library checkouts, Kaggle
+Amazon book datasets, German fuel prices, NYC taxi trips, US flight delays, Amazon Reviews 2023.)
+
+---------------------------------------------------------------------------------------------
+Prompt 5 - data must not be split or trimmed
+---------------------------------------------------------------------------------------------
+How would we treat the data? The data should not be split or trimmed. All the datasets are too
+big. Can we try Amazon sales based on a single category?
+
+---------------------------------------------------------------------------------------------
+Prompt 6 - citation
+---------------------------------------------------------------------------------------------
+Where will I show the dataset if my professor asks where I got it?
+
+---------------------------------------------------------------------------------------------
+Prompt 7 - final design
+---------------------------------------------------------------------------------------------
+So now we save the real review data in AWS S3 and the products data in PostgreSQL? Does the
+synthetic data contain the reviewed products?
+(Answer/decision: real reviews, Amazon Reviews 2023 category Appliances, 2.1M, in S3; the real 94k
+product catalogue plus 150k synthetic customers and 1M synthetic orders of those real products in
+PostgreSQL, linked by parent_asin. Objectives: product reputation, and sales & returns.)
+
+---------------------------------------------------------------------------------------------
+Prompt 8 - build
+---------------------------------------------------------------------------------------------
+Confirm these are the links to download the files (Appliances.jsonl.gz and
+meta_Appliances.jsonl.gz from mcauleylab.ucsd.edu). If so, give me the steps to feed these to AWS
+S3 and PostgreSQL and develop the whole project leaving the .env values. Give the project as a
+single folder containing all the code and structure.
+
+---------------------------------------------------------------------------------------------
+Prompt 9 - simplify after feedback (only real data, one chart per objective)
+---------------------------------------------------------------------------------------------
+So the dataset itself is OK, 1.3M in S3 and 94K in the DB, so we don't need to add any synthetic
+data. We need to reduce the dashboards: only one dashboard (visualization) for each objective, but
+both the DB and S3 should contribute to the data, so I know what data is present in S3 and the DB.
+We need 2 objectives, one visualization each, and each objective must be derived using both the
+data from S3 and the DB:
+
+Objective 1: Which brands do customers trust most and least? A bar chart of the top 10 and bottom
+10 brands. Brand comes from the DB (store), average rating and review count come from S3.
+
+Objective 2: Does paying more get you a better-rated appliance? Average rating per price band
+(under $25, $25 to 50, $50 to 100, $100 to 300, over $300). Price comes from the DB, ratings from S3.
